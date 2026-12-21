@@ -3,11 +3,14 @@
 
 use crate::math::Tables;
 
-const CTX: usize = 8;
+const CTX: usize = 12;
 const PER: usize = 3;
 const INPUTS: usize = CTX * PER + 3;
-const SETS: usize = 3;
-const SET_SIZE: [usize; SETS] = [256, 256 * 8, 256];
+const SETS: usize = 4;
+const SET_SIZE: [usize; SETS] = [256, 256 * 8, 256, 256];
+/// The record length is searched for again after this many bytes.
+const WINDOW: usize = 4096;
+const MAX_STRIDE: usize = 128;
 const MIN_MATCH: usize = 6;
 const MAX_LEN: usize = 65535;
 
@@ -91,6 +94,7 @@ pub struct Model {
     c4: u32,
     c8: u32,
     word: u32,
+    stride: usize,
     pr: u32,
 }
 
@@ -138,6 +142,7 @@ impl Model {
             c4: 0,
             c8: 0,
             word: 0,
+            stride: 4,
             pr: 32768,
         };
         m.contexts();
@@ -228,6 +233,9 @@ impl Model {
             0
         };
         let n = self.past.len();
+        if n % WINDOW == 0 && n >= WINDOW + MAX_STRIDE {
+            self.stride = self.find_stride();
+        }
         if self.match_len > 0 {
             self.match_at += 1;
             self.match_len = (self.match_len + 1).min(MAX_LEN);
@@ -249,7 +257,33 @@ impl Model {
         }
     }
 
+    /// The shortest distance at which bytes repeat about as often as at the best one.
+    fn find_stride(&self) -> usize {
+        let n = self.past.len();
+        let now = &self.past[n - WINDOW..];
+        let mut score = [0u32; MAX_STRIDE + 1];
+        for (s, v) in score.iter_mut().enumerate().skip(2) {
+            let then = &self.past[n - WINDOW - s..n - s];
+            *v = now.iter().zip(then).map(|(a, b)| (a == b) as u32).sum();
+        }
+        let top = score.iter().copied().max().unwrap_or(0);
+        (2..=MAX_STRIDE).find(|&s| score[s] * 10 >= top * 9).unwrap_or(4)
+    }
+
+    /// The byte `back` positions before the next one, or 0.
+    #[inline]
+    fn before(&self, back: usize) -> u32 {
+        self.past.len().checked_sub(back).map_or(0, |i| self.past[i] as u32)
+    }
+
     fn contexts(&mut self) {
+        let (s, col) = (self.stride, (self.past.len() % self.stride) as u32);
+        let (up, up2) = (self.before(s), self.before(2 * s));
+        let left_up = self.before(s + 1);
+        let place = col | (s as u32) << 8;
+        // Where the byte lands if the column keeps its slope, or follows its left neighbour.
+        let slope = up.wrapping_mul(2).wrapping_sub(up2) & 255;
+        let drift = up.wrapping_add(self.c4 & 255).wrapping_sub(left_up) & 255;
         let (c4, c8) = (self.c4, self.c8);
         let c = [
             c4 & 0xFF,
@@ -260,6 +294,10 @@ impl Model {
             hash(self.word, c4 & 0xFF),
             c4 & 0x00FF_FF00,
             c4 & 0xF0F0_F0FF,
+            hash(place, up | up2 << 8),
+            hash(place, up | (c4 & 0xFF) << 8),
+            hash(place, slope | drift << 8),
+            hash(place, c4 & 0xFFFF),
         ];
         for (i, c) in c.into_iter().enumerate() {
             self.ctx[i] = hash(c, i as u32 + 1);
@@ -343,7 +381,7 @@ impl Model {
         self.x[CTX * PER + 2] = 256;
 
         let c1 = (self.c4 & 255) as usize;
-        self.pick = [self.c0, 256 + seen * 256 + len_class * 8 + (31 - (self.c0 as u32).leading_zeros()) as usize, 256 + 2048 + c1];
+        self.pick = [self.c0, 256 + seen * 256 + len_class * 8 + (31 - (self.c0 as u32).leading_zeros()) as usize, 256 + 2048 + c1, 512 + 2048 + self.past.len() % self.stride];
         for s in 0..SETS {
             let w = &self.w[self.pick[s]];
             let dot: i64 = w.iter().zip(&self.x).map(|(w, x)| *w as i64 * *x as i64).sum();
