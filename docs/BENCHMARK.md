@@ -45,14 +45,16 @@ xz (27.5%) even though every 16 KB block opens alone.
 |---|---:|---:|---:|
 | English | 77.3% | 93.2% | 95.0% |
 | Turkish | 40.7% | 62.2% | 68.1% |
-| English, words only | 70.3% | 87.1% | 90.7% |
-| Turkish, words only | 14.9% | 24.7% | 29.0% |
+| English, words only | 63.1% | 79.8% | 82.6% |
+| Turkish, words only | 14.5% | 24.1% | 28.2% |
 
 For reference, the same model with full float vectors and no compression,
 searched by brute force in Python, puts the right paragraph in the top 5 for
 90.9% of English and 63.2% of Turkish questions; plain BM25 for 88.5% and
 25.5%. The packed index plus the exact second look gets back what the packing
-loses.
+loses. The words-only rows are lower than BM25 because askzip lists words per
+block and drops words that are in more than one block in eight, to keep the
+index at 3.8% of the text.
 
 ## Time
 

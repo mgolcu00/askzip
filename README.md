@@ -54,9 +54,9 @@ when a returned passage contains the place of its answer.
 | Questions | Right passage first | In the top 5 | In the top 10 |
 |---|---:|---:|---:|
 | English, askzip | 77.3% | **93.2%** | 95.0% |
-| English, words only (`--no-meaning`) | 70.3% | 87.1% | 90.7% |
+| English, words only (`--no-meaning`) | 63.1% | 79.8% | 82.6% |
 | Turkish, askzip | 40.7% | **62.2%** | 68.1% |
-| Turkish, words only | 14.9% | 24.7% | 29.0% |
+| Turkish, words only | 14.5% | 24.1% | 28.2% |
 
 A question takes about 0.2 s on an Apple M5 Max and opens about 20 of the 951
 blocks. Packing takes about 2 minutes, most of it the search model reading every
