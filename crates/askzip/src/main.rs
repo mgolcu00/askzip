@@ -73,8 +73,14 @@ fn run() -> Result<()> {
         ["ask", file, q @ ..] => do_ask(file, Some(q.join(" ")), &a),
         ["unpack", file] => do_unpack(Path::new(file), &a),
         ["info", file] => do_info(file),
-        ["version"] => Ok(println!("askzip {}", env!("CARGO_PKG_VERSION"))),
-        [] | ["help"] => Ok(println!("{USAGE}")),
+        ["version"] => {
+            println!("askzip {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        [] | ["help"] => {
+            println!("{USAGE}");
+            Ok(())
+        }
         _ => bail!("{USAGE}"),
     }
 }

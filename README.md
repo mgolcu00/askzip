@@ -1,50 +1,147 @@
-# Mengene
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.svg">
+  <img alt="askzip: 15.6 MB of Wikipedia in 5.6 MB with a search index, smaller than zip at 6.1 MB" src="docs/media/hero-light.svg" width="880">
+</picture>
 
-Bağlam karıştırmalı (context mixing) kayıpsız sıkıştırıcı. Hedef: `decompress(compress(x)) == Ok(x)` özelliğini Rattle'da makine koduna kadar ispatlamak. Şu anki kod Rust prototipidir, **henüz hiçbir şey ispatlanmadı**; özellikler yalnızca testlerle denetleniyor.
+[![CI](https://github.com/mgolcu00/askzip/actions/workflows/ci.yml/badge.svg)](https://github.com/mgolcu00/askzip/actions/workflows/ci.yml)
+[![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-2b54d9)](#license)
+![unsafe: forbidden](https://img.shields.io/badge/unsafe-forbidden-2b54d9)
+
+askzip packs a folder into one file, like zip. The file is smaller than a zip
+of the same folder, and you can ask it questions in plain language without
+unpacking it. It finds the passage that answers, even when you ask in Turkish
+and the text is in English. Everything runs on your machine.
+
+<p align="center">
+  <img src="docs/media/demo-en-dark.gif" alt="askzip packs 490 Wikipedia articles from 15.6 MB to 5.6 MB, then answers a question asked in Turkish with the right English passage, opening 21 of 951 blocks" width="880">
+</p>
 
 ```sh
-cargo build --release
-target/release/mengene c girdi cikti.mng
-target/release/mengene d cikti.mng girdi
+askzip pack wiki/                           # wiki.askz  490 files, 15.6 MB -> 5.6 MB (36.1%), checked
+askzip ask wiki.askz "Who won Super Bowl 50?"
+askzip ask wiki.askz                        # one question per line
+askzip unpack wiki.askz                     # every file back, byte for byte
 ```
 
-`-m` bellek (22 = blok başına yaklaşık 300 MB), `-b` blok boyu (MB), `-t` iş parçacığı. Açarken de sıkıştırırken kullanılan kadar bellek gerekir.
+## Why
 
-## Nasıl çalışır
+Search usually costs space. To search a folder by meaning you keep the files,
+plus a vector index that is often as large as the text, plus a database to
+hold it. Compression goes the other way: a zip is small, but to find anything
+you unpack it all.
 
-1. Model her bit için olasılık tahmin eder: 12 bağlam (son 1-6 bayt, kelime, seyrek ve kayıt/sütun) ve bir eşleşme modeli.
-2. Küçük bir sinir ağı (iki katlı karıştırıcı) tahminleri birleştirir, iki APM düzeltir.
-3. İkili aritmetik kodlayıcı biti bu olasılıkla yazar. Huffman gibi tam bite yuvarlama yoktur.
+askzip keeps one file that is both. On the benchmark below the whole archive,
+search index included, is 8% smaller than `zip -9` and answers 93% of real
+questions with the right passage in its top five.
 
-Her şey tamsayıdır; kayan nokta olsaydı iki makine farklı tahmin edip veriyi bozabilirdi. Sıkışmayan blok ham saklanır.
+## Results
 
-## Ölçüm (2026-12-21, bayt)
+490 Wikipedia articles (15,574,419 bytes) and the 1,190 questions people wrote
+about them for [SQuAD](https://rajpurkar.github.io/SQuAD-explorer/). The same
+questions in professional Turkish translation come from
+[XQuAD](https://github.com/google-deepmind/xquad). A question counts as answered
+when a returned passage contains the place of its answer.
 
-Rakipler en yüksek seviyede: `zstd --ultra -22`, `brotli -q 11 --lgwin=24`, `xz -9e`. Her dosya açılıp aslıyla karşılaştırıldı.
+| File | Size | Finds by meaning |
+|---|---:|---|
+| the articles | 15.6 MB | |
+| `zip -9` | 6.13 MB | no |
+| `gzip -9` (tar) | 5.84 MB | no |
+| **askzip** | **5.62 MB** | **yes** |
+| `zstd --ultra -22` (tar) | 4.34 MB | no |
+| `xz -9e` (tar) | 4.28 MB | no |
 
+| Questions | Right passage first | In the top 5 | In the top 10 |
+|---|---:|---:|---:|
+| English, askzip | 77.3% | **93.2%** | 95.0% |
+| English, words only (`--no-meaning`) | 70.3% | 87.1% | 90.7% |
+| Turkish, askzip | 40.7% | **62.2%** | 68.1% |
+| Turkish, words only | 14.9% | 24.7% | 29.0% |
+
+A question takes about 0.2 s on an Apple M5 Max and opens about 20 of the 951
+blocks. Packing takes about 2 minutes, most of it the search model reading every
+passage. Opening an archive takes one to two seconds, so for many questions run
+`askzip ask wiki.askz` and type them one per line.
+[docs/BENCHMARK.md](docs/BENCHMARK.md) has the details and how to rerun them.
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/flow-dark.svg">
+  <img alt="Read the small index, open a few blocks, rank the candidates exactly" src="docs/media/flow-light.svg" width="880">
+</picture>
+
+**Small blocks that compress like one stream.** Text is cut into 16 KB blocks
+so any one of them opens alone. Small blocks normally compress badly, because
+each starts with an empty model. askzip first lets the model read a 1 MB sample
+of the archive itself, stores that sample once, and starts every block from a
+copy of the warmed model. On 7 MB of Rust documentation a cold 4 KB block came
+out at 40.7% of its size and a warmed one at 21.7%, below zstd with a 1 MB
+dictionary (25.8%). The compressor,
+[Mengene](crates/mengene), predicts each bit from twelve contexts and a match
+model, mixes them with a small integer network and codes them arithmetically.
+It uses integers only, so every machine decodes the same bytes.
+
+**Meaning in about 50 bytes a passage.** Each passage of about 700 bytes gets a
+384-number vector from
+[multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small).
+Stored as floats that is 1,536 bytes, twice the text. askzip turns the vectors
+to their own main axes, rounds them with one step, drops the axes that carry
+nothing and codes the rest adaptively: 49 bytes a passage here, 7% of the text.
+
+**Exact where it matters.** The packed vectors only have to pick about 24
+candidates. Their blocks are opened and the model reads the candidates again,
+so the final order uses exact vectors that were never stored. A small list of
+which blocks hold which words catches names and codes that meaning misses. The
+reply points at the sentence closest to the question.
+
+The parts are known ideas: context mixing, dictionary priming, transform coding
+of vectors, recomputing embeddings instead of storing them (as
+[LEANN](https://github.com/yichuan-w/LEANN) does). As far as I know, no other tool
+puts them in one file that is smaller than a zip.
+
+## Install
+
+You need [Rust](https://rustup.rs).
+
+```sh
+cargo install --locked --git https://github.com/mgolcu00/askzip askzip
 ```
-file                raw     zstd22   brotli11       xz9e    mengene
-words.txt       2400000     634685     623342     611448     313144
-docs.html      12000000      91675      80064      85172      71347
-headers.c      12000000    1402632    1368917    1365792    1014541
-arm64.bin      12582912    3836412    3485086    3303836    3268531
-man.txt         1022906     257142     249485     253228     198906
-events.json     3232550     301551     294330     271792     170905
-records.bin     4800000    1959734    1325088     844916     341294
-TOTAL          48038368    8483831    7426312    6736184    5378668
-```
 
-`events.json` ve `records.bin` betikle üretilmiş yapay veridir, `records.bin` kayıt modelini özellikle ödüllendirir. Model ayarları da bu dosyalarla yapıldı; tarafsız sonuç için Silesia gibi ayrı bir küme gerekir.
+The first `pack` or `ask` downloads the search model once from Hugging Face:
+488 MB, checked against pinned SHA-256 hashes, kept in `~/.cache/askzip`
+(`ASKZIP_MODEL` picks another folder). After that askzip needs no network. On
+macOS it runs the model on the GPU; elsewhere, or with `ASKZIP_CPU=1`, on the CPU,
+where packing is several times slower.
 
-Hız: M5 Max'te sıkıştırma ve açma blok başına yaklaşık 1,1 MB/s. xz ve zstd çok daha hızlı açar. Mengene arşiv içindir.
+## Limits
 
-## İspat planı
+- Version 0.0.1. The file format may still change.
+- Only UTF-8 text is searched. Other files are stored and come back exact, but
+  PDFs, images and office files are not read, and binary data compresses worse
+  than with xz.
+- Everything is held in memory while packing and unpacking.
+- Packing is slow: about 1 MB a second for compression, plus the model.
+- Empty folders, symbolic links, owners and permissions other than the
+  executable bit are not kept. Packing says what it left out.
+- Questions in a different language from the text find the answer less often:
+  62% in the top five for Turkish questions on English text.
+- Like any decompressor, a hostile archive can cost time. askzip checks
+  every section, refuses sizes it cannot trust before it allocates, and never
+  writes outside the target folder or into an existing one.
 
-1. **Kodlayıcı:** `lo <= mid < hi` değişmezi ve kodlayıcı/çözücü eşliği. Model yalnızca "deterministik durum makinesi" olarak geçer, iyi tahmin ettiği ispatlanmaz.
-2. **Model:** panik yok, sonlanır, olasılık hep 1..=65535.
-3. **Kapsayıcı:** başlık ve bloklar; bozuk girdide hata, asla panik değil.
-4. **Program:** `main` sözleşmesi ve ikili dosyaya kadar ispat.
+## Layout
 
-CRC ispatın yerine geçmez, diskte ya da ağda bozulan veriyi yakalar.
+| Path | What |
+|---|---|
+| [crates/mengene](crates/mengene) | the compressor, a library with no dependencies |
+| [crates/askzip](crates/askzip) | the archive, the search and the CLI |
+| [docs/FORMAT.md](docs/FORMAT.md) | the file format |
+| [docs/BENCHMARK.md](docs/BENCHMARK.md) | the measurements and how to rerun them |
+| [bench](bench) | builds the benchmark folder and questions |
 
-Rattle yalnızca x86-64 Linux'ta çalışır; araç zincirini kaynaktan kurmak 12 çekirdek ve 32 GB RAM ile 4-6 saat sürer.
+## License
+
+MIT or Apache-2.0, at your option. The search model is MIT licensed by its
+authors. The benchmark data (SQuAD, XQuAD) is CC BY-SA 4.0 and is downloaded,
+not included.

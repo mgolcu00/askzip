@@ -1,0 +1,20 @@
+{
+  "sizes": {"raw": 15574419, "zip": 6131553, "xz": 4283328, "askz": 5618474, "text": 3852374, "index": 1766100},
+  "blocks": 951,
+  "opened": 20,
+  "questions": [
+    {"q": "Süper Bowl 50'yi hangi takım kazandı?", "path": "Super_Bowl_50.txt:1", "best": 1, "ms": 207, "opened": 21, "cap": "q1",
+     "lines": ["Super Bowl 50 was an American football game to determine the champion of the National Football League (NFL) for the 2015 season.",
+               "The American Football Conference (AFC) champion Denver Broncos defeated the National Football Conference (NFC) champion Carolina Panthers 24–10 to earn their third Super Bowl title.",
+               "The game was played on February 7, 2016, at Levi's Stadium in the San Francisco Bay Area at Santa Clara, California."]},
+    {"q": "Nikola Tesla hangi yıl öldü?", "path": "Nikola_Tesla.txt:1", "best": 0, "ms": 223, "opened": 8, "cap": "q2",
+     "lines": ["Nikola Tesla (Serbian Cyrillic: Никола Тесла; 10 July 1856 – 7 January 1943) was a Serbian American inventor, electrical engineer, mechanical engineer, physicist, and futurist best known for his contributions to the design of the modern alternating current (AC) electricity supply system."]}
+  ],
+  "captions": {
+    "en": {"intro": "490 Wikipedia articles: 15.6 MB of text.", "pack": "5.6 MB. Smaller than zip, with a search index inside.",
+           "q1": "Ask in Turkish. The answer comes from English text.", "q2": "8 of 951 blocks opened. No internet.", "outro": "Zip it. Ask it."},
+    "tr": {"intro": "490 Wikipedia makalesi: 15,6 MB metin.", "pack": "5,6 MB. zip'ten küçük, üstelik içinde arama var.",
+           "q1": "Türkçe soruyorsun, cevap İngilizce metinden geliyor.", "q2": "951 bloktan yalnızca 8'i açıldı. İnternet yok.", "outro": "Sıkıştır. Sor."}
+  },
+  "card_tr": ["Sıkıştırılmış arşive açmadan soru sor.", "Türkçe sor, İngilizce metinden cevabı bulsun."]
+}

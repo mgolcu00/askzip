@@ -83,7 +83,7 @@ pub fn pack(files: &[File], model: &str, embed: Option<Embed>) -> Result<Vec<u8>
     let blocks: Vec<&[u8]> = text.chunks(BLOCK).collect();
     let sample_blocks = (blocks.len() / 8).min(MAX_SAMPLE / BLOCK);
     let every = blocks.len().checked_div(sample_blocks).unwrap_or(1);
-    let in_sample = |i: usize| i % every == 0 && i / every < sample_blocks;
+    let in_sample = |i: usize| i.is_multiple_of(every) && i / every < sample_blocks;
     let sample: Vec<u8> = (0..sample_blocks)
         .flat_map(|i| blocks[i * every].iter().copied())
         .collect();
@@ -375,7 +375,7 @@ impl<'a> Archive<'a> {
     pub fn block(&self, i: usize) -> Result<Vec<u8>> {
         let (b, len) = (&self.blocks[i], block_len(i, self.text_len));
         let (count, every) = self.sample;
-        let raw = if i % every == 0 && i / every < count {
+        let raw = if i.is_multiple_of(every) && i / every < count {
             self.primed.sample()[i / every * BLOCK..][..len].to_vec()
         } else {
             let code = &self.body[b.at..b.at + b.size];

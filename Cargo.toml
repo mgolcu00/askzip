@@ -13,3 +13,7 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
+
+[workspace.lints.clippy]
+# Slices of runtime-sized vectors read better as chunks than as arrays.
+chunks_exact_to_as_chunks = "allow"
