@@ -1,7 +1,11 @@
-use mengene::{compress, decompress, Options};
+use mengene::{compress, decompress, Options, Primed};
 
 fn opts(block: usize) -> Options {
-    Options { bits: 14, block, threads: 3 }
+    Options {
+        bits: 14,
+        block,
+        threads: 3,
+    }
 }
 
 fn noise(n: usize, mut s: u64) -> Vec<u8> {
@@ -17,7 +21,11 @@ fn noise(n: usize, mut s: u64) -> Vec<u8> {
 
 fn check(data: &[u8], block: usize) -> usize {
     let c = compress(data, opts(block));
-    assert!(decompress(&c, 3).as_deref() == Ok(data), "len {} block {block}", data.len());
+    assert!(
+        decompress(&c, 3).as_deref() == Ok(data),
+        "len {} block {block}",
+        data.len()
+    );
     c.len()
 }
 
@@ -67,4 +75,25 @@ fn damaged_input_is_refused() {
     for seed in 1..300 {
         let _ = decompress(&noise(200, seed), 1);
     }
+}
+
+#[test]
+fn primed_blocks_open_alone() {
+    let text: String = (0..4000)
+        .map(|i| format!("record {i} holds value {} for the test\n", i * 37 % 1009))
+        .collect();
+    let data = text.as_bytes();
+    let (p, code) = Primed::new(&data[..20_000], 14);
+    let q = Primed::open(&code, 20_000, 14).unwrap();
+    assert_eq!(q.sample(), &data[..20_000]);
+    let cold = compress(&data[60_000..64_000], opts(1 << 20)).len();
+    let mut blocks: Vec<&[u8]> = data.chunks(4000).collect();
+    blocks.push(b"");
+    for b in blocks.iter().rev() {
+        let c = p.encode(b);
+        assert!(c.len() < cold);
+        assert_eq!(q.decode(&c, b.len()).as_deref(), Ok(*b));
+        assert!(q.decode(&c[..c.len() - 1], b.len()).is_err());
+    }
+    assert!(Primed::open(&code[..code.len() / 2], 20_000, 14).is_err());
 }

@@ -1,7 +1,7 @@
-//! Mengene: a context-mixing compressor. The property to prove: decompress(compress(x)) == Ok(x).
+//! Mengene: a context-mixing compressor. The one property that matters: decompress(compress(x)) == Ok(x).
 #![forbid(unsafe_code)]
 
-mod coder;
+pub mod coder;
 mod math;
 mod model;
 
@@ -22,6 +22,18 @@ pub enum Error {
     Checksum,
 }
 
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Error::Invalid => "not valid compressed data",
+            Error::Truncated => "compressed data ends too early",
+            Error::Checksum => "checksum does not match",
+        })
+    }
+}
+
+impl std::error::Error for Error {}
+
 #[derive(Clone, Copy)]
 pub struct Options {
     /// Model memory per block: 2^bits buckets of 64 bytes. 10..=24.
@@ -33,16 +45,28 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { bits: 22, block: 64 << 20, threads: 4 }
+        Options {
+            bits: 22,
+            block: 64 << 20,
+            threads: 4,
+        }
     }
 }
 
-fn crc32(data: &[u8]) -> u32 {
+pub fn crc32(data: &[u8]) -> u32 {
     let mut t = [0u32; 256];
     for i in 0..256u32 {
-        t[i as usize] = (0..8).fold(i, |c, _| if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 });
+        t[i as usize] = (0..8).fold(i, |c, _| {
+            if c & 1 == 1 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            }
+        });
     }
-    !data.iter().fold(!0u32, |c, b| t[((c ^ *b as u32) & 255) as usize] ^ (c >> 8))
+    !data
+        .iter()
+        .fold(!0u32, |c, b| t[((c ^ *b as u32) & 255) as usize] ^ (c >> 8))
 }
 
 /// Small blocks do not need the full table.
@@ -51,8 +75,7 @@ fn table_bits(bits: u32, len: usize) -> u32 {
     bits.min(need.max(10))
 }
 
-fn encode_block(data: &[u8], bits: u32) -> Vec<u8> {
-    let mut m = Model::new(table_bits(bits, data.len()), data.len());
+fn write(m: &mut Model, data: &[u8]) -> Vec<u8> {
     let mut e = Encoder::new();
     for &c in data {
         for i in (0..8).rev() {
@@ -64,18 +87,78 @@ fn encode_block(data: &[u8], bits: u32) -> Vec<u8> {
     e.finish()
 }
 
+fn read(m: &mut Model, input: &[u8], len: usize) -> Result<(), Error> {
+    let mut d = Decoder::new(input).map_err(|_| Error::Truncated)?;
+    for _ in 0..len {
+        for _ in 0..8 {
+            let bit = d.decode(m.p()).map_err(|_| Error::Truncated)?;
+            m.update(bit);
+        }
+    }
+    if d.done() {
+        Ok(())
+    } else {
+        Err(Error::Invalid)
+    }
+}
+
+fn encode_block(data: &[u8], bits: u32) -> Vec<u8> {
+    write(
+        &mut Model::new(table_bits(bits, data.len()), data.len()),
+        data,
+    )
+}
+
 fn decode_block(input: &[u8], len: usize, bits: u32) -> Result<Vec<u8>, Error> {
     // The length is untrusted, so it sizes no large buffer up front.
     let mut m = Model::new(table_bits(bits, len), len.min(1 << 20));
-    let mut d = Decoder::new(input).map_err(|_| Error::Truncated)?;
-    for _ in 0..len * 8 {
-        let bit = d.decode(m.p()).map_err(|_| Error::Truncated)?;
-        m.update(bit);
-    }
-    if !d.done() {
-        return Err(Error::Invalid);
-    }
+    read(&mut m, input, len)?;
     Ok(m.into_bytes())
+}
+
+/// A model that has already read a sample of the data. Every small block starts from
+/// a copy of it, so blocks stay independent and still compress like parts of one stream.
+pub struct Primed {
+    model: Model,
+    sample: usize,
+}
+
+impl Primed {
+    /// Reads the sample and returns its compressed form, which `open` needs later.
+    pub fn new(sample: &[u8], bits: u32) -> (Self, Vec<u8>) {
+        let mut model = Model::new(bits.clamp(10, 24), sample.len());
+        let code = write(&mut model, sample);
+        (
+            Primed {
+                model,
+                sample: sample.len(),
+            },
+            code,
+        )
+    }
+
+    pub fn open(code: &[u8], sample: usize, bits: u32) -> Result<Self, Error> {
+        if !(10..=24).contains(&bits) {
+            return Err(Error::Invalid);
+        }
+        let mut model = Model::new(bits, sample.min(1 << 20));
+        read(&mut model, code, sample)?;
+        Ok(Primed { model, sample })
+    }
+
+    pub fn sample(&self) -> &[u8] {
+        self.model.bytes()
+    }
+
+    pub fn encode(&self, block: &[u8]) -> Vec<u8> {
+        write(&mut self.model.clone(), block)
+    }
+
+    pub fn decode(&self, code: &[u8], len: usize) -> Result<Vec<u8>, Error> {
+        let mut m = self.model.clone();
+        read(&mut m, code, len)?;
+        Ok(m.into_bytes().split_off(self.sample))
+    }
 }
 
 /// Runs `f` over 0..n on a few threads, keeping the order of results.
@@ -94,7 +177,10 @@ fn parallel<T: Send>(n: usize, threads: usize, f: impl Fn(usize) -> T + Sync) ->
             });
         }
     });
-    slots.into_iter().map(|m| m.into_inner().unwrap().unwrap()).collect()
+    slots
+        .into_iter()
+        .map(|m| m.into_inner().unwrap().unwrap())
+        .collect()
 }
 
 pub fn compress(data: &[u8], o: Options) -> Vec<u8> {
@@ -142,7 +228,12 @@ pub fn decompress(input: &[u8], threads: usize) -> Result<Vec<u8>, Error> {
             return Err(Error::Invalid);
         }
         sum += len as u64;
-        blocks.push(Block { coded: h[0] == 1, len, crc: word(9), body });
+        blocks.push(Block {
+            coded: h[0] == 1,
+            len,
+            crc: word(9),
+            body,
+        });
         rest = &rest[BLOCK_HEADER + size..];
     }
     if sum != total {
@@ -150,8 +241,16 @@ pub fn decompress(input: &[u8], threads: usize) -> Result<Vec<u8>, Error> {
     }
     let parts = parallel(blocks.len(), threads, |i| {
         let b = &blocks[i];
-        let raw = if b.coded { decode_block(b.body, b.len, bits)? } else { b.body.to_vec() };
-        if crc32(&raw) == b.crc { Ok(raw) } else { Err(Error::Checksum) }
+        let raw = if b.coded {
+            decode_block(b.body, b.len, bits)?
+        } else {
+            b.body.to_vec()
+        };
+        if crc32(&raw) == b.crc {
+            Ok(raw)
+        } else {
+            Err(Error::Checksum)
+        }
     });
     let mut out = Vec::new();
     for p in parts {

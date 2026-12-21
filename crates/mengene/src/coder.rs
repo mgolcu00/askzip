@@ -1,5 +1,6 @@
 //! Binary arithmetic coder. Invariant: lo <= hi, and split() returns lo <= mid < hi.
 
+#[derive(Debug)]
 pub enum Error {
     Truncated,
 }
@@ -16,9 +17,19 @@ pub struct Encoder {
     pub out: Vec<u8>,
 }
 
+impl Default for Encoder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Encoder {
     pub fn new() -> Self {
-        Encoder { lo: 0, hi: u32::MAX, out: Vec::new() }
+        Encoder {
+            lo: 0,
+            hi: u32::MAX,
+            out: Vec::new(),
+        }
     }
 
     #[inline]
@@ -52,7 +63,13 @@ pub struct Decoder<'a> {
 
 impl<'a> Decoder<'a> {
     pub fn new(input: &'a [u8]) -> Result<Self, Error> {
-        let mut d = Decoder { lo: 0, hi: u32::MAX, code: 0, at: 0, input };
+        let mut d = Decoder {
+            lo: 0,
+            hi: u32::MAX,
+            code: 0,
+            at: 0,
+            input,
+        };
         for _ in 0..4 {
             d.shift()?;
         }

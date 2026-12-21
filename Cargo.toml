@@ -1,12 +1,15 @@
-[package]
-name = "mengene"
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
+[workspace.package]
 version = "0.0.1"
 edition = "2021"
-description = "Context-mixing lossless compressor, designed to be proved in Rattle"
-publish = false
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/mgolcu00/askzip"
 
 [profile.release]
 opt-level = 3
-lto = true
+lto = "thin"
 codegen-units = 1
-panic = "abort"
+strip = true

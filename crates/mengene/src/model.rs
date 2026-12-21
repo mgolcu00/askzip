@@ -48,7 +48,10 @@ struct Apm {
 impl Apm {
     fn new(n: usize, tab: &Tables) -> Self {
         let row: Vec<u16> = (0..25).map(|j| tab.squash((j - 12) * 256) as u16).collect();
-        Apm { t: row.iter().copied().cycle().take(n * 25).collect(), at: 0 }
+        Apm {
+            t: row.iter().copied().cycle().take(n * 25).collect(),
+            at: 0,
+        }
     }
     #[inline]
     fn refine(&mut self, st: i32, cx: usize) -> u32 {
@@ -159,6 +162,10 @@ impl Model {
         self.pr
     }
 
+    pub fn bytes(&self) -> &[u8] {
+        &self.past
+    }
+
     pub fn into_bytes(self) -> Vec<u8> {
         self.past
     }
@@ -185,7 +192,11 @@ impl Model {
             let hm = &mut self.hist_map[i * 256 + h as usize];
             *hm = nudge(*hm, bit, 7);
             let r = self.recip[n as usize];
-            let p = if bit { p + (((65535 - p) * r) >> 16) } else { p - ((p * r) >> 16) };
+            let p = if bit {
+                p + (((65535 - p) * r) >> 16)
+            } else {
+                p - ((p * r) >> 16)
+            };
             // The history keeps its leading one, then the last seven bits.
             let h2 = (h << 1) | bit as u32;
             let h2 = if h2 > 255 { (h2 & 127) | 128 } else { h2 };
@@ -269,13 +280,18 @@ impl Model {
             *v = now.iter().zip(then).map(|(a, b)| (a == b) as u32).sum();
         }
         let top = score.iter().copied().max().unwrap_or(0);
-        (2..=MAX_STRIDE).find(|&s| score[s] * 10 >= top * 9).unwrap_or(4)
+        (2..=MAX_STRIDE)
+            .find(|&s| score[s] * 10 >= top * 9)
+            .unwrap_or(4)
     }
 
     /// The byte `back` positions before the next one, or 0.
     #[inline]
     fn before(&self, back: usize) -> u32 {
-        self.past.len().checked_sub(back).map_or(0, |i| self.past[i] as u32)
+        self.past
+            .len()
+            .checked_sub(back)
+            .map_or(0, |i| self.past[i] as u32)
     }
 
     fn contexts(&mut self) {
@@ -309,7 +325,11 @@ impl Model {
     /// Finds the bucket of each context for the current nibble.
     fn locate(&mut self) {
         for i in 0..CTX {
-            let h = if self.c0 == 1 { self.ctx[i] } else { hash(self.ctx[i], self.c0 as u32) };
+            let h = if self.c0 == 1 {
+                self.ctx[i]
+            } else {
+                hash(self.ctx[i], self.c0 as u32)
+            };
             let tag = (h & 0xFFFF) | 0x10000;
             let base = (hash(h, 7) as usize) & self.mask;
             let mut best = base;
@@ -366,7 +386,11 @@ impl Model {
             if want >> (8 - used) == self.c0 {
                 let bit = (want >> (7 - used)) & 1 == 1;
                 let l = self.match_len;
-                len_class = if l < 16 { l } else { (12 + (31 - (l as u32).leading_zeros())) as usize };
+                len_class = if l < 16 {
+                    l
+                } else {
+                    (12 + (31 - (l as u32).leading_zeros())) as usize
+                };
                 self.match_cx = len_class;
                 let q = self.match_p[len_class] as u32;
                 a = self.tab.stretch(q);
@@ -383,15 +407,28 @@ impl Model {
         self.x[CTX * PER + 2] = 256;
 
         let c1 = (self.c4 & 255) as usize;
-        self.pick = [self.c0, 256 + seen * 256 + len_class * 8 + (31 - (self.c0 as u32).leading_zeros()) as usize, 256 + 2048 + c1, 512 + 2048 + self.past.len() % self.stride];
+        self.pick = [
+            self.c0,
+            256 + seen * 256 + len_class * 8 + (31 - (self.c0 as u32).leading_zeros()) as usize,
+            256 + 2048 + c1,
+            512 + 2048 + self.past.len() % self.stride,
+        ];
         for s in 0..SETS {
             let w = &self.w[self.pick[s]];
-            let dot: i64 = w.iter().zip(&self.x).map(|(w, x)| *w as i64 * *x as i64).sum();
+            let dot: i64 = w
+                .iter()
+                .zip(&self.x)
+                .map(|(w, x)| *w as i64 * *x as i64)
+                .sum();
             let o = ((dot >> 16) as i32).clamp(-crate::math::LIM, crate::math::LIM);
             self.outs[s] = o;
             self.out_p[s] = self.tab.squash(o);
         }
-        let dot: i64 = self.w2[self.c0].iter().zip(&self.outs).map(|(w, x)| *w as i64 * *x as i64).sum();
+        let dot: i64 = self.w2[self.c0]
+            .iter()
+            .zip(&self.outs)
+            .map(|(w, x)| *w as i64 * *x as i64)
+            .sum();
         let st = ((dot >> 16) as i32).clamp(-crate::math::LIM, crate::math::LIM);
         self.mixed = self.tab.squash(st);
         let p1 = self.apm1.refine(st, self.c0);
