@@ -210,12 +210,26 @@ struct Block<'a> {
 }
 
 pub fn decompress(input: &[u8], threads: usize) -> Result<Vec<u8>, Error> {
+    decompress_bounded(input, threads, 24, u64::MAX)
+}
+
+/// Like `decompress`, but refuses before any work data that claims more memory per block
+/// than `max_bits` allows or more than `max_len` bytes in all. Use it on untrusted input.
+pub fn decompress_bounded(
+    input: &[u8],
+    threads: usize,
+    max_bits: u32,
+    max_len: u64,
+) -> Result<Vec<u8>, Error> {
     let head = input.get(..HEADER).ok_or(Error::Truncated)?;
     let bits = head[4] as u32;
-    if head[..4] != MAGIC || !(10..=24).contains(&bits) {
+    if head[..4] != MAGIC || !(10..=max_bits.min(24)).contains(&bits) {
         return Err(Error::Invalid);
     }
     let total = u64::from_le_bytes(head[5..13].try_into().unwrap());
+    if total > max_len {
+        return Err(Error::Invalid);
+    }
     let mut rest = &input[HEADER..];
     let mut blocks = Vec::new();
     let mut sum = 0u64;

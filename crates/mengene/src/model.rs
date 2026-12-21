@@ -246,7 +246,7 @@ impl Model {
             0
         };
         let n = self.past.len();
-        if n % WINDOW == 0 && n >= WINDOW + MAX_STRIDE {
+        if n.is_multiple_of(WINDOW) && n >= WINDOW + MAX_STRIDE {
             self.stride = self.find_stride();
         }
         if self.match_len > 0 {

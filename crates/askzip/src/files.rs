@@ -42,6 +42,12 @@ pub fn read(root: &Path) -> Result<(Vec<File>, Vec<PathBuf>)> {
             .ok()
             .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs());
+        // Such a name could not be written back safely everywhere, so it is refused now, not at unpack.
+        ensure!(
+            !name.iter().any(|c| c.contains('\\')),
+            "{}: names with a backslash cannot be stored",
+            path.display()
+        );
         out.push(File {
             path: name.join("/"),
             data,

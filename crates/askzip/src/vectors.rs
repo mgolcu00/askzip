@@ -157,9 +157,11 @@ impl Vectors {
         out
     }
 
-    pub fn read(b: &[u8]) -> Result<Self> {
+    /// `count` is how many passages the archive lists; the section must hold exactly that many.
+    pub fn read(b: &[u8], count: usize) -> Result<Self> {
         let mut b = Bytes(b);
         let len = u32::from_le_bytes(b.take(4)?.try_into()?) as usize;
+        ensure!(len == count, "bad vector section");
         let turned = b.take(1)?[0] == 1;
         let k = u16::from_le_bytes(b.take(2)?.try_into()?) as usize;
         ensure!(k <= DIM, "bad vector section");
@@ -341,7 +343,8 @@ mod tests {
         for n in [1, 50, 2500] {
             let v = sample(n);
             let bytes = Vectors::build(&v).write();
-            let back = Vectors::read(&bytes).unwrap();
+            let back = Vectors::read(&bytes, n).unwrap();
+            assert!(Vectors::read(&bytes, n + 1).is_err());
             assert_eq!(back.len, n);
             let q = &v[..DIM];
             for (s, row) in back.scores(q).iter().zip(v.chunks_exact(DIM)) {
@@ -354,8 +357,11 @@ mod tests {
                     bytes.len()
                 );
             }
-            assert!(Vectors::read(&bytes[..bytes.len() / 2]).is_err());
+            assert!(Vectors::read(&bytes[..bytes.len() / 2], n).is_err());
         }
-        assert_eq!(Vectors::read(&Vectors::build(&[]).write()).unwrap().len, 0);
+        assert_eq!(
+            Vectors::read(&Vectors::build(&[]).write(), 0).unwrap().len,
+            0
+        );
     }
 }

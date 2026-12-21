@@ -196,6 +196,41 @@ fn threads() -> usize {
     rayon::current_num_threads()
 }
 
+/// Settings of the small sections, and how far they may expand: honest lists stay far below.
+const SECTION_BITS: u32 = 20;
+const MAX_RATIO: u64 = 4096;
+
+fn small_section(s: &[u8]) -> Result<Vec<u8>> {
+    Ok(mengene::decompress_bounded(
+        s,
+        threads(),
+        SECTION_BITS,
+        s.len() as u64 * MAX_RATIO + 4096,
+    )?)
+}
+
+/// Whether an archive carries an index of meaning, read from the section table alone.
+pub fn has_meaning(input: &[u8]) -> bool {
+    let mut b = Bytes(input);
+    let _ = b.take(8);
+    for name in SECTIONS {
+        let Some(len) = b
+            .take(8)
+            .ok()
+            .and_then(|l| usize::try_from(u64::from_le_bytes(l.try_into().unwrap())).ok())
+        else {
+            return false;
+        };
+        if name == "meaning" {
+            return len > 0;
+        }
+        if b.take(4).and_then(|_| b.take(len)).is_err() {
+            return false;
+        }
+    }
+    false
+}
+
 impl<'a> Archive<'a> {
     pub fn open(input: &'a [u8]) -> Result<Self> {
         let mut b = Bytes(input);
@@ -217,7 +252,7 @@ impl<'a> Archive<'a> {
             s.push(part);
         }
         ensure!(b.0.is_empty(), "the archive has extra bytes at the end");
-        let head: Value = serde_json::from_slice(&mengene::decompress(s[0], threads())?)?;
+        let head: Value = serde_json::from_slice(&small_section(s[0])?)?;
         let num = |v: &Value| {
             v.as_u64()
                 .and_then(|n| usize::try_from(n).ok())
@@ -275,7 +310,7 @@ impl<'a> Archive<'a> {
             .collect();
         ensure!(at == s[6].len(), "bad block table");
 
-        let places = mengene::decompress(s[2], threads())?;
+        let places = small_section(s[2])?;
         let mut p = Bytes(&places);
         let (mut passages, mut end, mut line) = (Vec::new(), 0usize, 0i64);
         for _ in 0..count {
@@ -305,7 +340,11 @@ impl<'a> Archive<'a> {
             || {
                 rayon::join(
                     || Words::read(s[3]),
-                    || (!s[4].is_empty()).then(|| Vectors::read(s[4])).transpose(),
+                    || {
+                        (!s[4].is_empty())
+                            .then(|| Vectors::read(s[4], count))
+                            .transpose()
+                    },
                 )
             },
         );
@@ -379,7 +418,18 @@ impl<'a> Archive<'a> {
             .map(|i| self.block(i))
             .collect::<Result<Vec<_>>>()?
             .concat();
-        let other = mengene::decompress(self.other, threads())?;
+        // The size is known from the file list, so a lying section stops before it expands.
+        let want: u64 = self
+            .entries
+            .iter()
+            .filter(|e| !e.is_text)
+            .map(|e| e.size)
+            .sum();
+        let other = mengene::decompress_bounded(self.other, threads(), SECTION_BITS, want)?;
+        ensure!(
+            other.len() as u64 == want,
+            "the file list does not match the data"
+        );
         let (mut t, mut o) = (Bytes(&text), Bytes(&other));
         let files = self
             .entries

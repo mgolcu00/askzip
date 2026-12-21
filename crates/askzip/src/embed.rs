@@ -13,14 +13,16 @@ use tokenizers::{Tokenizer, TruncationParams};
 /// Written into archives: a query must use the model the passages were read with.
 pub const NAME: &str = "intfloat/multilingual-e5-small@614241f";
 const SOURCE: &str = "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3";
-const FILES: [(&str, &str); 2] = [
+const FILES: [(&str, &str, u64); 2] = [
     (
         "tokenizer.json",
         "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+        17_082_730,
     ),
     (
         "model.safetensors",
         "1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477",
+        470_641_600,
     ),
 ];
 const BATCH: usize = 64;
@@ -47,10 +49,13 @@ pub fn folder() -> Result<PathBuf> {
 pub fn fetch() -> Result<PathBuf> {
     let dir = folder()?;
     fs::create_dir_all(&dir)?;
-    for (name, want) in FILES {
+    for (name, want, bytes) in FILES {
         let to = dir.join(name);
-        if to.exists() {
-            continue;
+        // A file of the right size was checked against its hash when it was downloaded.
+        match fs::metadata(&to) {
+            Ok(m) if m.len() == bytes => continue,
+            Ok(_) => fs::remove_file(&to)?,
+            Err(_) => {}
         }
         let part = dir.join(format!("{name}.{}.part", std::process::id()));
         let mut body = ureq::get(format!("{SOURCE}/{name}"))
@@ -63,14 +68,18 @@ pub fn fetch() -> Result<PathBuf> {
             .unwrap_or(0);
         let mut from = body.body_mut().as_reader();
         let mut out = fs::File::create(&part)?;
+        let fail = |e: std::io::Error| {
+            let _ = fs::remove_file(&part);
+            e
+        };
         let (mut hash, mut buf, mut done, mut shown) = (Sha256::new(), vec![0u8; 1 << 20], 0u64, 0);
         loop {
-            let n = from.read(&mut buf)?;
+            let n = from.read(&mut buf).map_err(fail)?;
             if n == 0 {
                 break;
             }
             hash.update(&buf[..n]);
-            out.write_all(&buf[..n])?;
+            out.write_all(&buf[..n]).map_err(fail)?;
             done += n as u64;
             if size > 50 << 20 && done * 100 / size > shown {
                 shown = done * 100 / size;

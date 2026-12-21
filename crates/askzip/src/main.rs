@@ -1,5 +1,5 @@
 use anyhow::{bail, ensure, Context, Result};
-use askzip::archive::{is_text, pack, Archive};
+use askzip::archive::{has_meaning, is_text, pack, Archive};
 use askzip::embed::{self, Embedder};
 use askzip::search::{ask, Answer};
 use askzip::vectors::{dot, DIM};
@@ -158,7 +158,7 @@ fn do_ask(file: &str, question: Option<String>, a: &Args) -> Result<()> {
     // The archive and the model load side by side.
     let (z, m) = std::thread::scope(|s| {
         let z = s.spawn(|| Archive::open(&bytes));
-        let m = bytes.starts_with(b"ASKZIP").then(Embedder::load);
+        let m = has_meaning(&bytes).then(Embedder::load);
         (z.join().unwrap(), m)
     });
     let z = z?;

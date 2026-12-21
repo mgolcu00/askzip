@@ -2,6 +2,7 @@ use askzip::archive::{pack, Archive, Entry, File, BLOCK};
 use askzip::files;
 use askzip::search::ask;
 use askzip::vectors::DIM;
+use mengene as _;
 
 fn file(path: &str, data: impl Into<Vec<u8>>) -> File {
     File {
@@ -163,4 +164,38 @@ fn unsafe_paths_are_refused() {
             y.path
         );
     }
+}
+
+/// A tiny section must not be able to claim gigabytes.
+#[test]
+fn bombs_are_refused_before_work() {
+    let bomb = mengene::compress(
+        &vec![0u8; 8 << 20],
+        mengene::Options {
+            bits: 20,
+            block: 4 << 20,
+            threads: 2,
+        },
+    );
+    assert!(bomb.len() < 2000);
+    assert!(mengene::decompress_bounded(&bomb, 2, 20, (bomb.len() * 4096) as u64).is_err());
+    let mut lying = bomb.clone();
+    lying[4] = 24;
+    assert!(mengene::decompress_bounded(&lying, 2, 20, u64::MAX).is_err());
+    assert_eq!(
+        mengene::decompress_bounded(&bomb, 2, 20, 8 << 20)
+            .unwrap()
+            .len(),
+        8 << 20
+    );
+}
+
+#[test]
+fn backslash_names_are_refused_when_packing() {
+    let root = std::env::temp_dir().join(format!("askzip-bs-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a\\b.txt"), "x").unwrap();
+    let r = files::read(&root);
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(r.is_err());
 }
