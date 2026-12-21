@@ -181,7 +181,7 @@ impl Model {
             let e = &mut self.table[self.slot[i]].0[node];
             let (p, h, n) = (*e >> 16, (*e >> 8) & 255, *e & 255);
             let hm = &mut self.hist_map[i * 256 + h as usize];
-            *hm = nudge(*hm, bit, 6);
+            *hm = nudge(*hm, bit, 7);
             let r = self.recip[n as usize];
             let p = if bit { p + (((65535 - p) * r) >> 16) } else { p - ((p * r) >> 16) };
             // The history keeps its leading one, then the last seven bits.
@@ -199,7 +199,7 @@ impl Model {
         }
         let target = if bit { 65535 } else { 0 };
         for s in 0..SETS {
-            let err = ((target - self.out_p[s] as i32) * 3) >> 4;
+            let err = ((target - self.out_p[s] as i32) * 5) >> 4;
             let w = &mut self.w[self.pick[s]];
             for (w, x) in w.iter_mut().zip(&self.x) {
                 *w = (*w + ((x * err + 0x4000) >> 15)).clamp(-(1 << 19), 1 << 19);
