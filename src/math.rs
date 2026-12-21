@@ -5,6 +5,7 @@ pub const LIM: i32 = 3071;
 /// round(exp(-1/256) * 2^32)
 const DECAY: u64 = 4278222805;
 
+#[derive(Clone)]
 pub struct Tables {
     squash: Vec<u16>,
     stretch: Vec<i16>,

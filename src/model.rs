@@ -39,6 +39,7 @@ fn nudge(p: u16, bit: bool, rate: u32) -> u16 {
 }
 
 /// Secondary estimation: refines a probability given a small context.
+#[derive(Clone)]
 struct Apm {
     t: Vec<u16>,
     at: usize,
@@ -63,6 +64,7 @@ impl Apm {
     }
 }
 
+#[derive(Clone)]
 pub struct Model {
     tab: Tables,
     recip: [u32; 256],
