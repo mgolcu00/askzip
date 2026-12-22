@@ -169,7 +169,11 @@ def write_pictures():
     ]:
         for theme, c in THEMES.items():
             w, h, body = make(c, d)
-            (HERE / f"{name}-{theme}.svg").write_text(svg(w, h, body, title))
+            # A card of its own colour, so the picture reads on a white or a black page.
+            pad = 36
+            card = (f'<rect x="0.5" y="0.5" width="{w + 2 * pad - 1}" height="{h + 2 * pad - 1}" rx="14" '
+                    f'fill="{c["bg"]}" stroke="{c["rule"]}"/><g transform="translate({pad} {pad})">{body}</g>')
+            (HERE / f"{name}-{theme}.svg").write_text(svg(w + 2 * pad, h + 2 * pad, card, title))
 
 
 # ---------- demo video ----------

@@ -3,25 +3,35 @@
   <img alt="askzip: 15.6 MB of Wikipedia in 5.6 MB with a search index, smaller than zip at 6.1 MB" src="docs/media/hero-light.svg" width="880">
 </picture>
 
-[![CI](https://github.com/mgolcu00/askzip/actions/workflows/ci.yml/badge.svg)](https://github.com/mgolcu00/askzip/actions/workflows/ci.yml)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-2b54d9)](#license)
 ![unsafe: forbidden](https://img.shields.io/badge/unsafe-forbidden-2b54d9)
 
-askzip packs a folder into one file, like zip. The file is smaller than a zip
-of the same folder, and you can ask it questions in plain language without
-unpacking it. It finds the passage that answers, even when you ask in Turkish
-and the text is in English. Everything runs on your machine.
+**A zip you can ask questions.** askzip packs a folder into one file that is
+smaller than a zip of it, and answers questions about it in plain language
+without unpacking it. Ask in Turkish about English text and it still finds the
+passage. Everything runs on your machine.
 
 <p align="center">
-  <img src="docs/media/demo-en-dark.gif" alt="askzip packs 490 Wikipedia articles from 15.6 MB to 5.6 MB, then answers a question asked in Turkish with the right English passage, opening 21 of 951 blocks" width="880">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/demo-en-dark.gif">
+    <img src="docs/media/demo-en-light.gif" alt="askzip packs 490 Wikipedia articles from 15.6 MB to 5.6 MB, then answers a question asked in Turkish with the right English passage, opening 21 of 951 blocks" width="880">
+  </picture>
 </p>
 
+## Quick start
+
 ```sh
+cargo install --locked --git https://github.com/mgolcu00/askzip askzip
+
 askzip pack wiki/                           # wiki.askz  490 files, 15.6 MB -> 5.6 MB (36.1%), checked
 askzip ask wiki.askz "Who won Super Bowl 50?"
+askzip ask wiki.askz "Super Bowl 50'yi kim kazandı?"
 askzip ask wiki.askz                        # one question per line
 askzip unpack wiki.askz                     # every file back, byte for byte
 ```
+
+`ask --json` prints the results for scripts, `-n 10` returns more of them, and
+`pack --no-meaning` leaves the model out for a smaller file searched by words.
 
 ## Why
 
@@ -102,17 +112,12 @@ puts them in one file that is smaller than a zip.
 
 ## Install
 
-You need [Rust](https://rustup.rs).
-
-```sh
-cargo install --locked --git https://github.com/mgolcu00/askzip askzip
-```
-
+You need [Rust](https://rustup.rs); the command is in the quick start above.
 The first `pack` or `ask` downloads the search model once from Hugging Face:
 488 MB, checked against pinned SHA-256 hashes, kept in `~/.cache/askzip`
 (`ASKZIP_MODEL` picks another folder). After that askzip needs no network. On
-macOS it runs the model on the GPU; elsewhere, or with `ASKZIP_CPU=1`, on the CPU,
-where packing is several times slower.
+macOS it runs the model on the GPU; elsewhere, or with `ASKZIP_CPU=1`, on the
+CPU, where packing is several times slower.
 
 ## Limits
 
